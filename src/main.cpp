@@ -33,8 +33,15 @@ Rcpp::List fitPTTcpp(
     int nobs = X.n_rows;
     int nobs_new = Xnew.n_rows;
 
+    if (nobs < 1 || p < 1 || Xnew.n_cols != (unsigned int) p ||
+        Omega.n_rows != (unsigned int) p || Omega.n_cols != 2) {
+      Rcpp::stop("Invalid data, prediction, or sample-space dimensions.");
+    }
+    if (k < 1) Rcpp::stop("Maximum resolution must be positive.");
+
     if (k > MAXVAR - 1) {
-      cout << "Warning: maximum resolution " << k << " exceeds limit " << MAXVAR-1 << ". Set to " << MAXVAR - 1 << "." << endl;
+      Rcpp::warning("Maximum resolution %d exceeds limit %d; using %d.",
+                    k, MAXVAR - 1, MAXVAR - 1);
       k = MAXVAR - 1;
     }
 
@@ -47,6 +54,7 @@ Rcpp::List fitPTTcpp(
     // vector<unsigned int> X_binary(nobs*p);
     Mat<unsigned int> X_binary(nobs,p);
     for (int i = 0; i < nobs; i++) {
+      if (i % 1024 == 0) Rcpp::checkUserInterrupt();
       for (int d = 0; d < p; d++) {
         X_binary(i,d) = convert_to_inverse_base_2(a(d)*X(i,d)+b(d), k+1);
         // X_binary[i*p+d] = convert_to_inverse_base_2(X(i,d), k);
@@ -85,6 +93,10 @@ Rcpp::List fitPTTcpp(
       }
 
       predictive_densities_vec = my_gbt.compute_predictive_density(Xnew_binary);
+      const double density_scale = arma::prod(a);
+      for (size_t i = 0; i < predictive_densities_vec.size(); i++) {
+        predictive_densities_vec[i] *= density_scale;
+      }
     }
 /*
     else {
@@ -102,6 +114,8 @@ Rcpp::List fitPTTcpp(
 
 
       for (int i = 0; i < n_post_samples; i++) {
+
+        if (i % 64 == 0) Rcpp::checkUserInterrupt();
 
         my_gbt.sample();
         my_gbt.find_sample_part(part_points_post_samples[i],nu_and_prob_post_samples[i]);
@@ -156,14 +170,25 @@ Rcpp::List fitCondPTTcpp( // conditional Polya tree type models
   int nobs = X.n_rows;
   int nobs_new = Xnew.n_rows;
 
+  if (nobs < 1 || p_X < 1 || p_Y < 1 || Y.n_rows != (unsigned int) nobs ||
+      Xnew.n_cols != (unsigned int) p_X || Ynew.n_cols != (unsigned int) p_Y ||
+      Xnew.n_rows != Ynew.n_rows ||
+      Omega_X.n_rows != (unsigned int) p_X || Omega_X.n_cols != 2 ||
+      Omega_Y.n_rows != (unsigned int) p_Y || Omega_Y.n_cols != 2) {
+    Rcpp::stop("Invalid conditional data, prediction, or sample-space dimensions.");
+  }
+  if (k_X < 1 || k_Y < 1) Rcpp::stop("Maximum resolutions must be positive.");
+
 
   if (k_X > MAXVAR - 1) {
-    cout << "Warning: maximum resolution for X " << k_X << " exceeds limit " << MAXVAR-1 << ". Set to " << MAXVAR - 1 << "." << endl;
+    Rcpp::warning("Maximum resolution for X %d exceeds limit %d; using %d.",
+                  k_X, MAXVAR - 1, MAXVAR - 1);
     k_X = MAXVAR - 1;
   }
 
   if (k_Y > MAXVAR - 1) {
-    cout << "Warning: maximum resolution for Y " << k_Y << " exceeds limit " << MAXVAR-1 << ". Set to " << MAXVAR - 1 << "." << endl;
+    Rcpp::warning("Maximum resolution for Y %d exceeds limit %d; using %d.",
+                  k_Y, MAXVAR - 1, MAXVAR - 1);
     k_Y = MAXVAR - 1;
   }
 
@@ -178,6 +203,7 @@ Rcpp::List fitCondPTTcpp( // conditional Polya tree type models
 
 
   for (int i = 0; i < nobs; i++) {
+    if (i % 1024 == 0) Rcpp::checkUserInterrupt();
     for (int d = 0; d < p_X; d++) {
       X_binary(i,d) = convert_to_inverse_base_2(a_X(d)*X(i,d)+b_X(d), k_X+1);
     }
@@ -236,6 +262,10 @@ Rcpp::List fitCondPTTcpp( // conditional Polya tree type models
     }
 
     predictive_densities_vec = my_cgbt.compute_predictive_density(Xnew_binary,Ynew_binary);
+    const double density_scale = arma::prod(a_Y);
+    for (size_t i = 0; i < predictive_densities_vec.size(); i++) {
+      predictive_densities_vec[i] *= density_scale;
+    }
   }
 
 
@@ -256,6 +286,8 @@ Rcpp::List fitCondPTTcpp( // conditional Polya tree type models
 
 
     for (int i = 0; i < n_post_samples; i++) {
+
+      if (i % 64 == 0) Rcpp::checkUserInterrupt();
 
       my_cgbt.sample();
       my_cgbt.find_sample_part(part_points_post_samples[i],nu_and_prob_post_samples[i]);
@@ -283,4 +315,3 @@ Rcpp::List fitCondPTTcpp( // conditional Polya tree type models
   );
 
 }
-

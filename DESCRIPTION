@@ -1,12 +1,21 @@
 Package: PTT
 Type: Package
-Title: Polya tree type models
-Version: 0.2.0
-Author: Li Ma (Jacopo Soriano and Quanli Wang contributed to some of the code.)
-Maintainer: Li Ma <li.ma@duke.edu>
-Description: This package implements several Bayesian nonparametric models constructed based on the Polya tree process
-License: GPL >= 3
-Imports: Rcpp (>= 0.11.0), mvtnorm,igraph, optimx, grid
-Suggests: KernSmooth
+Title: Pólya Tree Type Models
+Version: 1.0
+Authors@R: person("Li", "Ma", email = "li.ma@uchicago.edu",
+    role = c("aut", "cre"))
+Description: Fits Bayesian nonparametric models based on Pólya tree
+    processes, including adaptive Pólya trees, Markov adaptive Pólya trees,
+    optional Pólya trees, and their conditional-density counterparts.
+    Methods are described in Ma (2017) <doi:10.1214/16-BA1021>, Ma (2017)
+    <doi:10.1214/17-EJS1254>, and Wong and Ma (2010)
+    <doi:10.1214/09-AOS755>.
+License: GPL (>= 3)
+URL: https://github.com/MaStatLab/PTT
+BugReports: https://github.com/MaStatLab/PTT/issues
+Encoding: UTF-8
+Imports:
+    Rcpp (>= 1.0.0)
 LinkingTo: Rcpp, RcppArmadillo
 NeedsCompilation: yes
+Config/roxygen2/version: 8.0.0

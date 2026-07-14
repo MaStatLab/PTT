@@ -5,29 +5,26 @@ using namespace arma;
 using namespace std;
 
 double unifRand() {
-  return rand() / ( (double) RAND_MAX + 1);
+  // Use R's RNG so set.seed() controls posterior sampling. Avoid exact 0 and 1
+  // because downstream code takes logarithms of the draw.
+  double draw = R::runif(0.0, 1.0);
+  return std::min(
+    std::max(draw, std::numeric_limits<double>::min()),
+    std::nextafter(1.0, 0.0)
+  );
 }
 
 double log_exp_x_plus_exp_y(double x, double y) {
-
-  double result;
-  if ( x == log(0) && y==log(0)) result = log(0);
-  else if (x== -log(0) && y==-log(0)) result = -log(0);
-  else if ( x - y >= 100 ) result = x;
-  else if ( x - y <= -100 ) result = y;
-  else {
-    if (x > y) {
-      result = y + log( 1 + exp(x-y) );
-    }
-    else result = x + log( 1 + exp(y-x) );
-  }
-  return result;
+  if (std::isinf(x)) return x > 0 ? x : y;
+  if (std::isinf(y)) return y > 0 ? y : x;
+  const double maximum = std::max(x, y);
+  const double minimum = std::min(x, y);
+  return maximum + std::log1p(std::exp(minimum - maximum));
 }
 
 unsigned long long pow2(int k) {
 
-  unsigned long long res = (unsigned long long) 1 << k;
-  return res;
+  return (unsigned long long) 1 << k;
 }
 
 void print_index(INDEX_TYPE & I, int level) {
@@ -36,22 +33,22 @@ void print_index(INDEX_TYPE & I, int level) {
 
   for (int i = 0; i < level; i++) {
     x_curr += I.var[i] - index_prev_var - 1;
-    cout << "X" << x_curr << "=" << ((I.var[MAXVAR] >> i) & (ushort) 1) << ",";
+    Rcpp::Rcout << "X" << x_curr << "=" << ((I.var[MAXVAR] >> i) & (ushort) 1) << ",";
     index_prev_var = I.var[i];
   }
-  cout << I.var[MAXVAR];
+  Rcpp::Rcout << I.var[MAXVAR];
 }
 
 void print_index_2(INDEX_TYPE & I, int level, int k) {
   ushort x_curr = 0;
   ushort index_prev_var = 0;
   ushort lower = 0;
-  ushort x_curr_count = -1;
+  int x_curr_count = -1;
 
   for (int i = 0; i < level; i++) {
     if ( I.var[i] - index_prev_var - 1 > 0 ) { // next variable
-      if (x_curr > 0) cout << ";";
-      cout << "X" << x_curr << "_l=" << lower << ", X" << x_curr << "_u=" << lower + ((ushort) 1 << (k-x_curr_count-1)) - 1;
+      if (x_curr > 0) Rcpp::Rcout << ";";
+      Rcpp::Rcout << "X" << x_curr << "_l=" << lower << ", X" << x_curr << "_u=" << lower + ((ushort) 1 << (k-x_curr_count-1)) - 1;
 
       lower = 0;
       x_curr_count = 0;
@@ -66,8 +63,8 @@ void print_index_2(INDEX_TYPE & I, int level, int k) {
   }
 
   if (level > 0) {
-    if (x_curr >0) cout << ";";
-    cout << "X" << x_curr << "_l=" << lower << ", X" << x_curr << "_u=" << lower + ((ushort) 1 << (k-x_curr_count-1)) - 1;
+    if (x_curr >0) Rcpp::Rcout << ";";
+    Rcpp::Rcout << "X" << x_curr << "_l=" << lower << ", X" << x_curr << "_u=" << lower + ((ushort) 1 << (k-x_curr_count-1)) - 1;
   }
 
   if (level == 0) {
@@ -76,12 +73,21 @@ void print_index_2(INDEX_TYPE & I, int level, int k) {
 }
 
 unsigned int Choose(int n, int k) {
-  unsigned int c = 1;
-  unsigned int d = 1;
-  for (int i = 0; i <k; i++) {
-    c *= (n-i); d *= (i+1);
+  if (k < 0 || k > n) return 0;
+  k = std::min(k, n - k);
+
+  unsigned long long result = 1;
+  for (int i = 1; i <= k; i++) {
+    const unsigned long long factor = n - k + i;
+    if (result > ULLONG_MAX / factor) {
+      Rcpp::stop("Requested tree is too large to index safely.");
+    }
+    result = result * factor / i;
+    if (result > UINT_MAX) {
+      Rcpp::stop("Requested tree is too large to index safely.");
+    }
   }
-  return c  / d;
+  return static_cast<unsigned int>(result);
 }
 
 
@@ -138,7 +144,17 @@ INDEX_TYPE make_child_index(INDEX_TYPE& I, unsigned short part_dim, int level, u
       i=MAXVAR;
     }
   }
-  child_index.var[MAXVAR] = ((I.var[MAXVAR] << 1) & ((~((ushort)0)) << (j+1) )) | ((ushort) which << j) | ( I.var[MAXVAR] & ~((~((ushort)0)) << j) ); // update the bits of the child
+  // Update the child bits using unsigned masks. The original expression left
+  // shifted a negative promoted integer, which is undefined behavior in C++.
+  const unsigned int all_ones = std::numeric_limits<ushort>::max();
+  const unsigned int bits = I.var[MAXVAR];
+  const unsigned int high_mask = (all_ones << (j + 1)) & all_ones;
+  const unsigned int low_mask = ~(all_ones << j) & all_ones;
+  child_index.var[MAXVAR] = static_cast<ushort>(
+    ((bits << 1) & high_mask) |
+      (static_cast<unsigned int>(which) << j) |
+      (bits & low_mask)
+  );
 
   return child_index;
 }
@@ -165,8 +181,11 @@ INDEX_TYPE get_next_node(INDEX_TYPE& I, int p, int level) {
 }
 
 uint convert_to_inverse_base_2(double x, int k) {
-
-  uint x_base_2 = (uint) floor (x * pow2(k) );
+  const double clipped = std::min(
+    std::max(x, 0.0),
+    std::nextafter(1.0, 0.0)
+  );
+  uint x_base_2 = (uint) floor(clipped * pow2(k));
   uint x_base_inverse_2 = 0;
 
   for (int i = 0; i < k; i++) {
@@ -178,10 +197,11 @@ uint convert_to_inverse_base_2(double x, int k) {
 }
 
 uint convert_to_base_2(double x, int k) {
-
-  uint x_base_2 = (uint) floor (x * pow2(k) );
+  const double clipped = std::min(
+    std::max(x, 0.0),
+    std::nextafter(1.0, 0.0)
+  );
+  uint x_base_2 = (uint) floor(clipped * pow2(k));
 
   return x_base_2;
 }
-
-

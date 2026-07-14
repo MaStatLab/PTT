@@ -12,10 +12,12 @@ public:
   int n_s_Y;
   double rho0_Y;
   int rho0_mode_Y;
+  int tran_mode_Y;
 
   double get_root_logrho();
   double get_root_logphi();
-  // tran_mode, n_s, n_grid,lognu_lowerbound, lognu_upperbound, beta are all for Y only now as they are not needed for X
+  // Response-tree hyperparameters are stored separately where the predictor
+  // OPT and response APT require different transition behavior.
 
   CondGBT(Mat< unsigned int > X, Mat< unsigned int> Y, int k_X, int k_Y, int p_X, int p_Y,
                    double rho0_X, int rho0_mode_X, double rho0_Y, int rho0_mode_Y, int tran_mode_Y,

@@ -26,6 +26,14 @@ public:
     double **logrho_mat;
     double *logrho_vec;
 
+    // Reusable scratch space avoids a heap allocation at every tree node
+    // while retaining standard C++ portability (unlike variable-length
+    // stack arrays).
+    vector<double> work_Z;
+    vector<double> work_phi;
+    vector<double> work_gam;
+    vector<double> work_unnormalized_rho;
+
     //constructors
     GBT(Mat< unsigned int > X, int k, int p, double rho0, int rho_mode, int tran_mode, double lognu_lowerbound, double lognu_upperbound, int n_grid, int n_s, double beta);
     ~GBT();

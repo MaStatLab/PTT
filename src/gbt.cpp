@@ -12,8 +12,9 @@ double GBT::make_rho0(int level) {
       return 1-(1-rho0)/(level+1)/(level+1);
     }
     if (rho_mode == 2) { // 1 - rho0 decreases with level exponentially
-      return 0.1+0.9/pow(rho0,k-level);
+      return 1.0 - (1.0 - rho0) / pow(2.0, level);
     }
+    Rcpp::stop("Invalid stopping-probability mode.");
 }
 
 double GBT::get_log_Ma(double theta0,int n_0,int n_1,int t) {
@@ -68,7 +69,10 @@ void GBT::make_prior_logrho_mat(int level) { // logrho_mat is the n_s*(n_s+1) lo
 GBT::GBT(Mat< unsigned int > X,int k, int p, double rho0, int rho_mode, int tran_mode,
          double lognu_lowerbound, double lognu_upperbound, int n_grid = 1, int n_s=4, double beta=0.1):
         p(p), k(k), rho0(rho0),n_s(n_s), rho_mode(rho_mode), tran_mode(tran_mode), beta(beta),
-        lognu_lowerbound(lognu_lowerbound),lognu_upperbound(lognu_upperbound), n_grid(n_grid) {
+        lognu_lowerbound(lognu_lowerbound),lognu_upperbound(lognu_upperbound), n_grid(n_grid),
+        logrho_mat(NULL), logrho_vec(NULL),
+        work_Z(n_s + 1), work_phi(n_s + 1), work_gam(n_s + 1),
+        work_unnormalized_rho(n_s + 1), models(NULL), modelscount(NULL) {
 
     numnodevar = 2*n_s+3;
     nobs = X.n_rows;
@@ -85,8 +89,8 @@ int GBT::update_node(double *NODE_CURR, int level, INDEX_TYPE I) {
   double *CHILD_0;
   double *CHILD_1;
 
-  double Z[n_s+1]; // Z is a vector of length n_s + 1, that stores log Z(A,t,x) for the current node A
-  double phi[n_s+1]; // phi is a vector of length n_s, that stores log phi(A,s,x) for the current node A for s=0,1,2,...,n_s
+  vector<double>& Z = work_Z; // log Z(A,t,x), including complete shrinkage
+  vector<double>& phi = work_phi; // log phi(A,s,x), including complete shrinkage
   // note that for s = stopping state, by design phi(A,s,x) = Z(A,s,x), which is stored in Z[n_s].
 
   double Zi;
@@ -224,8 +228,6 @@ void GBT::find_hmap_subtree(INDEX_TYPE& I, int level) {
 
     int j,t;
     double *node = get_node(I,level);
-    double logrho0 = log(make_rho0(level));
-
     int curr_max_state, curr_max_dim;
     double curr_phi_max, curr_Zj_max, curr_Zj;
 
@@ -276,8 +278,8 @@ void GBT::make_prior_logrho_vec(double *logrho_vec, int level, int s) {
   double cumulative_rho = 0;
 
   int t;
-  double gam[n_s+1]; // total number of states must be no more than 50
-  double unnormalized_rho[n_s+1];
+  vector<double>& gam = work_gam;
+  vector<double>& unnormalized_rho = work_unnormalized_rho;
 
   if (s == n_s || level == k) { // if the parent is in the pruned state then the child must also be pruned
     for (t = 0; t < n_s; t++) {
@@ -376,7 +378,6 @@ void GBT::make_posterior_logrho_vec(double *logrho_vec, INDEX_TYPE& I,int level,
 void GBT::sample_subtree(INDEX_TYPE& I,int level,int s,double log_prob) {
 
     int i,t;
-    double *node = get_node(I,level);
     double u, v, cum_prob_curr, log_cum_Ma_curr;
     double nu,log_Ma;
     double *CHILD_0;
@@ -393,7 +394,10 @@ void GBT::sample_subtree(INDEX_TYPE& I,int level,int s,double log_prob) {
     if (level == k || log(u) <= logrho_vec[n_s]) { // pruned?
 
       t = n_s;
-      sample_nodes.push_back(make_pair(make_pair(I,level),make_pair(1.0/0,log_prob)));
+      sample_nodes.push_back(make_pair(
+        make_pair(I, level),
+        make_pair(std::numeric_limits<double>::infinity(), log_prob)
+      ));
 
     }
 
@@ -449,7 +453,7 @@ void GBT::sample_subtree(INDEX_TYPE& I,int level,int s,double log_prob) {
       }
 
 
-      theta = rbeta(1,theta0*nu+n0,(1-theta0)*nu+n1)[0];
+      theta = R::rbeta(theta0 * nu + n0, (1 - theta0) * nu + n1);
       sample_nodes.push_back(make_pair(make_pair(I,level),make_pair(nu,log_prob)));
       sample_subtree(child_index_0,level+1,t,log_prob+log(theta));
       sample_subtree(child_index_1,level+1,t,log_prob+log(1-theta));
@@ -473,9 +477,9 @@ void GBT::find_hmap(int print) {
     vector< pair<INDEX_TYPE, pair<int,int> > >::iterator it;
     for (it = hmap_nodes.begin(); it < hmap_nodes.end(); it++) {
       print_index(it->first, it->second.first);
-      cout << endl;
+      Rcpp::Rcout << std::endl;
       print_index_2(it->first, it->second.first, k);
-      cout << endl;
+      Rcpp::Rcout << std::endl;
     }
   }
 }
@@ -493,7 +497,7 @@ vector< vector< ushort > > GBT::find_hmap_part() {
   ushort x_curr = 0;
   ushort index_prev_var = 0;
   ushort lower = 0;
-  ushort x_curr_count = -1;
+  int x_curr_count = -1;
 
   find_hmap(0);
 
@@ -556,7 +560,7 @@ int GBT::find_sample_part(vector< vector< ushort > > &part_points, vector< vecto
   ushort x_curr = 0;
   ushort index_prev_var = 0;
   ushort lower = 0;
-  ushort x_curr_count = -1;
+  int x_curr_count = -1;
 
   part_points.clear();
   nu_and_probs.clear();
@@ -774,6 +778,7 @@ vector<double> GBT::compute_predictive_density(Mat< unsigned int >Xnew) {
   original_root_logphi = get_root_logphi();
 
   for (int i=0; i < nobs_new; i++) { //since we do it only once, do this for now
+    if (i % 64 == 0) Rcpp::checkUserInterrupt();
 
     update_subtree_add_new_data(I_root,0,1,0,Xnew.row(i).t());
     new_root_logphi = get_root_logphi();
@@ -797,7 +802,9 @@ void GBT::init(Mat< unsigned int > X) {
 
     for (i=0; i <= k; i++) {
         modelscount[i] = Choose(p + i - 1, i);
-        models[i] = new double[(unsigned long long) (modelscount[i]*numnodevar) << i];
+        models[i] = new double[
+          ((unsigned long long) modelscount[i] * numnodevar) << i
+        ];
 
 	    for (j=0; j < modelscount[i] ; j++) {
 	        for (l=0; l < pow2(i); l++) {
@@ -835,29 +842,38 @@ void GBT::init_prior() {
 }
 
 void GBT::clear() {
-    for (int i =0; i <= k; i++) {
+    if (models != NULL) {
+      for (int i = 0; i <= k; i++) {
         delete [] models[i];
+      }
+      delete [] models;
+      models = NULL;
     }
 
-    delete [] models; models = NULL;
-    delete [] modelscount;modelscount= NULL;
+    delete [] modelscount;
+    modelscount = NULL;
 
-    for (int s = 0; s < n_s; s++) {
-      delete [] logrho_mat[s];
+    if (logrho_mat != NULL) {
+      for (int s = 0; s < n_s; s++) {
+        delete [] logrho_mat[s];
+      }
+      delete [] logrho_mat;
+      logrho_mat = NULL;
     }
-
-    delete [] logrho_mat;
 
     delete [] logrho_vec;
-    logrho_mat=NULL;
+    logrho_vec = NULL;
 }
 
 
 
 double GBT::get_root_logrho() {
 
-  // return log(rho0) + models[0][1+n_s] - (get_root_logphi()-models[0][0]*k*log(2.0));
-  return log(make_rho0(0)) + models[0][1+n_s] - (get_root_logphi()-models[0][0]*k*log(2.0));
+  const double log_prior_stop = tran_mode == 2
+    ? -log(n_s + 1.0)
+    : log(make_rho0(0));
+  return log_prior_stop + models[0][1+n_s]
+    - (get_root_logphi()-models[0][0]*k*log(2.0));
 }
 
 double GBT::get_root_logphi() {
@@ -887,4 +903,3 @@ double GBT::get_node_logphi(vector<double> &node_INFO) { // this function only a
 
 
 }
-

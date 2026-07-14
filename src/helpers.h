@@ -3,19 +3,21 @@
 
 #define MAXVAR 15  // down no more than 14 levels
 #include <RcppArmadillo.h>
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <limits>
 #include <vector>
 
 using namespace Rcpp;
 using namespace arma;
 using namespace std;
 
-#ifndef __USE_MISC
-#define __USE_MISC
 typedef unsigned long int ulong;
 typedef unsigned short int ushort;
 typedef unsigned int uint;
-#endif
 
+// Compact representation of a node's split dimensions and left/right path.
 union INDEX_TYPE_t {
   unsigned short var[MAXVAR+1]; //var[MAXVAR] gives the bits that represent the left and right children
   unsigned long long index;
