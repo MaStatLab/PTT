@@ -6,9 +6,14 @@
 
 using namespace Rcpp;
 
+#ifdef RCPP_USE_GLOBAL_ROSTREAM
+Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
+Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
+#endif
+
 // fitPTTcpp
 Rcpp::List fitPTTcpp(arma::mat X, arma::mat Xnew, arma::mat Omega, int k, double rho0, int rho0_mode, int tran_mode, double lognu_lowerbound, double lognu_upperbound, int n_grid, int n_s, double beta, int n_post_samples);
-RcppExport SEXP PTT_fitPTTcpp(SEXP XSEXP, SEXP XnewSEXP, SEXP OmegaSEXP, SEXP kSEXP, SEXP rho0SEXP, SEXP rho0_modeSEXP, SEXP tran_modeSEXP, SEXP lognu_lowerboundSEXP, SEXP lognu_upperboundSEXP, SEXP n_gridSEXP, SEXP n_sSEXP, SEXP betaSEXP, SEXP n_post_samplesSEXP) {
+RcppExport SEXP _PTT_fitPTTcpp(SEXP XSEXP, SEXP XnewSEXP, SEXP OmegaSEXP, SEXP kSEXP, SEXP rho0SEXP, SEXP rho0_modeSEXP, SEXP tran_modeSEXP, SEXP lognu_lowerboundSEXP, SEXP lognu_upperboundSEXP, SEXP n_gridSEXP, SEXP n_sSEXP, SEXP betaSEXP, SEXP n_post_samplesSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -31,7 +36,7 @@ END_RCPP
 }
 // fitCondPTTcpp
 Rcpp::List fitCondPTTcpp(arma::mat X, arma::mat Y, arma::mat Xnew, arma::mat Ynew, arma::mat Omega_X, arma::mat Omega_Y, int k_X, int k_Y, double rho0_X, int rho0_mode_X, double rho0_Y, int rho0_mode_Y, int tran_mode_Y, double lognu_lowerbound_Y, double lognu_upperbound_Y, int n_grid_Y, int n_s_Y, double beta_Y, int n_post_samples);
-RcppExport SEXP PTT_fitCondPTTcpp(SEXP XSEXP, SEXP YSEXP, SEXP XnewSEXP, SEXP YnewSEXP, SEXP Omega_XSEXP, SEXP Omega_YSEXP, SEXP k_XSEXP, SEXP k_YSEXP, SEXP rho0_XSEXP, SEXP rho0_mode_XSEXP, SEXP rho0_YSEXP, SEXP rho0_mode_YSEXP, SEXP tran_mode_YSEXP, SEXP lognu_lowerbound_YSEXP, SEXP lognu_upperbound_YSEXP, SEXP n_grid_YSEXP, SEXP n_s_YSEXP, SEXP beta_YSEXP, SEXP n_post_samplesSEXP) {
+RcppExport SEXP _PTT_fitCondPTTcpp(SEXP XSEXP, SEXP YSEXP, SEXP XnewSEXP, SEXP YnewSEXP, SEXP Omega_XSEXP, SEXP Omega_YSEXP, SEXP k_XSEXP, SEXP k_YSEXP, SEXP rho0_XSEXP, SEXP rho0_mode_XSEXP, SEXP rho0_YSEXP, SEXP rho0_mode_YSEXP, SEXP tran_mode_YSEXP, SEXP lognu_lowerbound_YSEXP, SEXP lognu_upperbound_YSEXP, SEXP n_grid_YSEXP, SEXP n_s_YSEXP, SEXP beta_YSEXP, SEXP n_post_samplesSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -57,4 +62,15 @@ BEGIN_RCPP
     rcpp_result_gen = Rcpp::wrap(fitCondPTTcpp(X, Y, Xnew, Ynew, Omega_X, Omega_Y, k_X, k_Y, rho0_X, rho0_mode_X, rho0_Y, rho0_mode_Y, tran_mode_Y, lognu_lowerbound_Y, lognu_upperbound_Y, n_grid_Y, n_s_Y, beta_Y, n_post_samples));
     return rcpp_result_gen;
 END_RCPP
+}
+
+static const R_CallMethodDef CallEntries[] = {
+    {"_PTT_fitPTTcpp", (DL_FUNC) &_PTT_fitPTTcpp, 13},
+    {"_PTT_fitCondPTTcpp", (DL_FUNC) &_PTT_fitCondPTTcpp, 19},
+    {NULL, NULL, 0}
+};
+
+RcppExport void R_init_PTT(DllInfo *dll) {
+    R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
+    R_useDynamicSymbols(dll, FALSE);
 }

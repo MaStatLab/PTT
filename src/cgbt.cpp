@@ -7,9 +7,13 @@ using namespace std;
 CondGBT::CondGBT(Mat< unsigned int > X, Mat< unsigned int> Y, int k_X, int k_Y, int p_X, int p_Y,
                  double rho0_X, int rho0_mode_X, double rho0_Y, int rho0_mode_Y, int tran_mode_Y,
                  double lognu_lowerbound_Y, double lognu_upperbound_Y, int n_grid_Y = 1, int n_s_Y=4, double beta_Y=0.1):
-              GBT(X,k_X,p_X,rho0_X,rho0_mode_X,tran_mode_Y,lognu_lowerbound_Y,lognu_upperbound_Y,n_grid_Y,1,beta_Y),
-              p_Y(p_Y),k_Y(k_Y),rho0_Y(rho0_Y), rho0_mode_Y(rho0_mode_Y),n_s_Y(n_s_Y) {
+              GBT(X,k_X,p_X,rho0_X,rho0_mode_X,1,lognu_lowerbound_Y,lognu_upperbound_Y,n_grid_Y,1,beta_Y),
+              gbt_ptrs(NULL), k_Y(k_Y), p_Y(p_Y), n_s_Y(n_s_Y),
+              rho0_Y(rho0_Y), rho0_mode_Y(rho0_mode_Y), tran_mode_Y(tran_mode_Y) {
 
+         // The base class constructor allocates an unconditional tree. The
+         // conditional model needs different storage, so release it first.
+         GBT::clear();
          nobs = X.n_rows;
          init(X,Y);
 }
@@ -42,7 +46,9 @@ void CondGBT::init(Mat< unsigned int > X, Mat< unsigned int > Y) {
 
   for (i=0; i <= k; i++) {
     modelscount[i] = Choose(p + i - 1, i);
-    models[i] = new double[(unsigned long long) (modelscount[i]*numnodevar) << i];
+    models[i] = new double[
+      ((unsigned long long) modelscount[i] * numnodevar) << i
+    ];
     gbt_ptrs[i] = new GBT *[(unsigned long long) modelscount[i] << i];
 
     for (j=0; j < modelscount[i] ; j++) {
@@ -66,31 +72,17 @@ void CondGBT::init(Mat< unsigned int > X, Mat< unsigned int > Y) {
 }
 
 void CondGBT::clear() {
-
-  for (int i =0; i <= k; i++) {
-
-    for (unsigned long long j = 0; j < ((unsigned long long) modelscount[i] << i); j++) {
-      if (gbt_ptrs[i][j] != NULL) {
-         gbt_ptrs[i][j]->clear();
+  if (gbt_ptrs != NULL) {
+    for (int i = 0; i <= k; i++) {
+      for (unsigned long long j = 0;
+           j < ((unsigned long long) modelscount[i] << i); j++) {
+        delete gbt_ptrs[i][j];
       }
+      delete [] gbt_ptrs[i];
     }
-
-    delete [] gbt_ptrs[i];
+    delete [] gbt_ptrs;
+    gbt_ptrs = NULL;
   }
-
-
-/*
-  delete [] models; models = NULL;
-  delete [] modelscount; modelscount= NULL;
-
-  for (int s = 0; s < n_s; s++) {
-    delete [] logrho_mat[s];
-  }
-
-  delete [] logrho_mat;
-  delete [] logrho_vec;
-  logrho_mat=NULL;
-*/
 }
 
 GBT ** CondGBT::get_node_gbt_ptr(INDEX_TYPE & I, int level) {
@@ -99,29 +91,24 @@ GBT ** CondGBT::get_node_gbt_ptr(INDEX_TYPE & I, int level) {
 
 void CondGBT::sample_subtree(INDEX_TYPE& I,int level,int s) {
 
-  int i,t;
+  int i;
   double u, v, cum_prob_curr;
 
-  double *CHILD_0;
-  double *CHILD_1;
-
   make_posterior_logrho_vec(logrho_vec,I,level,s);
-
-  double log_prob = 0;
 
   // first sample state
   u = unifRand();
 
   if (level == k || log(u) <= logrho_vec[n_s]) { // pruned?
 
-    t = n_s;
-    sample_nodes.push_back(make_pair(make_pair(I,level),make_pair(1.0/0,0)));
+    sample_nodes.push_back(make_pair(
+      make_pair(I, level),
+      make_pair(std::numeric_limits<double>::infinity(), 0)
+    ));
 
   }
 
   else {
-    t = 0; // not stopped
-
     cum_prob_curr = exp(logrho_vec[n_s]);
 
     // next sample partition
@@ -136,9 +123,6 @@ void CondGBT::sample_subtree(INDEX_TYPE& I,int level,int s) {
 
     INDEX_TYPE child_index_0 = make_child_index(I, i-1, level, 0);
     INDEX_TYPE child_index_1 = make_child_index(I, i-1, level, 1);
-
-    CHILD_0 = get_node(child_index_0,level+1);
-    CHILD_1 = get_node(child_index_1,level+1);
 
     sample_nodes.push_back(make_pair(make_pair(I,level),make_pair(0,0)));
     sample_subtree(child_index_0,level+1,0);
@@ -155,9 +139,9 @@ void CondGBT::find_hmap(int print) {
     vector< pair<INDEX_TYPE, pair<int,int> > >::iterator it;
     for (it = hmap_nodes.begin(); it < hmap_nodes.end(); it++) {
       print_index(it->first, it->second.first);
-      cout << endl;
+      Rcpp::Rcout << std::endl;
       print_index_2(it->first, it->second.first, k);
-      cout << endl;
+      Rcpp::Rcout << std::endl;
     }
   }
 }
@@ -166,8 +150,6 @@ void CondGBT::find_hmap_subtree(INDEX_TYPE& I, int level) {
 
   int j,t;
   double *node = get_node(I,level);
-  double logrho0 = log(make_rho0(level));
-
   int curr_max_state, curr_max_dim;
   double curr_phi_max, curr_Zj_max, curr_Zj;
 
@@ -413,7 +395,9 @@ int CondGBT::update_node(double *NODE_CURR, int level, INDEX_TYPE I) {
 
   NODE_CURR_GBT_PTR = get_node_gbt_ptr(I,level);
   if (NODE_CURR[0] > 0) {
-    if (NODE_CURR_GBT_PTR[0] == NULL) cout << "Error: Null pointer for non-empty GBT. This shouldn't happen!" << endl;
+    if (NODE_CURR_GBT_PTR[0] == NULL) {
+      Rcpp::stop("Internal error: missing response tree for a non-empty predictor node.");
+    }
 
     NODE_CURR_GBT_PTR[0]->update(); // if there is at least a data point in the node
 
@@ -618,8 +602,8 @@ void CondGBT::add_data_to_subtree(INDEX_TYPE I, int level, int x_curr, int part_
 
   if (NODE_CURR[0] == 1) {
 
-    NODE_CURR_GBT_PTR[0] = new GBT(conv_to< Mat< unsigned int> >::from(obs_Y.t()),k_Y,p_Y,rho0_Y,rho0_mode_Y,tran_mode,
-                                   lognu_lowerbound,lognu_upperbound,n_grid,n_s,beta); // need to specify initial values
+    NODE_CURR_GBT_PTR[0] = new GBT(conv_to< Mat< unsigned int> >::from(obs_Y.t()),k_Y,p_Y,rho0_Y,rho0_mode_Y,tran_mode_Y,
+                                   lognu_lowerbound,lognu_upperbound,n_grid,n_s_Y,beta); // need to specify initial values
   }
 
   else {
@@ -691,8 +675,8 @@ int CondGBT::update_subtree_add_new_data(INDEX_TYPE I, int level, int x_curr, in
     NODE_CURR_GBT_PTR[0]->update_subtree_add_new_data(I_GBT,0,1,0,new_obs_Y);
   }
   else {
-    NODE_CURR_GBT_PTR[0] = new GBT(conv_to< Mat< unsigned int> >::from(new_obs_Y.t()),k_Y,p_Y,rho0_Y,rho0_mode_Y,tran_mode,
-                                   lognu_lowerbound,lognu_upperbound,n_grid,n_s,beta);
+    NODE_CURR_GBT_PTR[0] = new GBT(conv_to< Mat< unsigned int> >::from(new_obs_Y.t()),k_Y,p_Y,rho0_Y,rho0_mode_Y,tran_mode_Y,
+                                   lognu_lowerbound,lognu_upperbound,n_grid,n_s_Y,beta);
     NODE_CURR_GBT_PTR[0]->update();
   }
 
@@ -770,6 +754,7 @@ vector<double> CondGBT::compute_predictive_density(Mat< unsigned int >Xnew, Mat<
   original_root_logphi = get_root_logphi();
 
   for (int i=0; i < nobs_new; i++) { //since we do it only once, do this for now
+    if (i % 64 == 0) Rcpp::checkUserInterrupt();
 
     update_subtree_add_new_data(I_root,0,1,0,Xnew.row(i).t(),Ynew.row(i).t());
     new_root_logphi = get_root_logphi();
