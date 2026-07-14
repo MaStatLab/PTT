@@ -18,11 +18,11 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Li Ma \email{li.ma@duke.edu}
+\strong{Maintainer}: Li Ma \email{mastatlab@gmail.com}
 
 Authors:
 \itemize{
-  \item Li Ma \email{li.ma@duke.edu}
+  \item Li Ma \email{mastatlab@gmail.com}
 }
 
 }
