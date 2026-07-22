@@ -1,7 +1,7 @@
 Package: PTT
 Type: Package
 Title: Pólya Tree Type Models
-Version: 1.0
+Version: 1.0.1
 Authors@R: person("Li", "Ma", email = "mastatlab@gmail.com",
     role = c("aut", "cre"))
 Description: Fits Bayesian nonparametric models based on Pólya tree
