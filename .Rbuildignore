@@ -3,3 +3,4 @@
 ^\.DS_Store$
 ^Rplots\.pdf$
 ^cran-comments\.md$
+^\.github$
